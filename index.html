@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>墨池 · Ink Pond</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #ece5d3; }
+  body { font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", serif; }
+  #paper, #ink, #grain { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #ink { cursor: none; }
+  #grain { pointer-events: none; mix-blend-mode: multiply; opacity: .55; }
+
+  /* 笔尖光标 */
+  #brush {
+    position: fixed; width: 14px; height: 14px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(30,30,35,.85) 0%, rgba(30,30,35,.25) 55%, transparent 70%);
+    pointer-events: none; transform: translate(-50%, -50%); z-index: 30;
+    transition: width .25s, height .25s; will-change: left, top;
+  }
+  #brush.pressed { width: 26px; height: 26px; }
+
+  /* 竖排标题 */
+  #title {
+    position: fixed; top: 42px; right: 46px; z-index: 20;
+    writing-mode: vertical-rl; letter-spacing: .35em;
+    color: rgba(28, 28, 32, .82); user-select: none; pointer-events: none;
+  }
+  #title h1 { font-size: clamp(34px, 5vmin, 52px); font-weight: 600; }
+  #title p  { font-size: clamp(12px, 1.6vmin, 15px); margin-top: 18px;
+              letter-spacing: .5em; color: rgba(28,28,32,.45); }
+
+  /* 朱印 */
+  #seal {
+    position: fixed; top: 250px; right: 49px; z-index: 20;
+    width: 44px; padding: 9px 6px;
+    background: linear-gradient(160deg, #b03a2a, #8e2418);
+    color: #f3e9d8; text-align: center;
+    font-size: 15px; line-height: 1.25; letter-spacing: 0;
+    writing-mode: vertical-rl;
+    border-radius: 4px;
+    box-shadow: 0 1px 6px rgba(120, 30, 16, .35), inset 0 0 6px rgba(255,235,210,.25);
+    user-select: none; pointer-events: none;
+    font-weight: 600;
+    opacity: .92;
+  }
+
+  /* 诗句 */
+  #verse {
+    position: fixed; left: 46px; top: 46px; z-index: 20;
+    writing-mode: vertical-rl; letter-spacing: .42em;
+    font-size: clamp(13px, 1.9vmin, 17px); color: rgba(28,28,32,.38);
+    user-select: none; pointer-events: none;
+    opacity: 0; transition: opacity 2.5s ease;
+  }
+  #verse.show { opacity: 1; }
+
+  /* 底部控制 */
+  #controls {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 18px; z-index: 20;
+    padding: 10px 22px; border-radius: 999px;
+    background: rgba(245, 240, 228, .55);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 2px 14px rgba(60,50,30,.10);
+  }
+  .swatch {
+    width: 26px; height: 26px; border-radius: 50%;
+    border: 2px solid transparent; cursor: pointer;
+    transition: transform .18s, border-color .18s;
+    box-shadow: inset 0 -2px 4px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.15);
+  }
+  .swatch:hover { transform: scale(1.18); }
+  .swatch.active { border-color: rgba(28,28,32,.7); transform: scale(1.12); }
+  .divider { width: 1px; height: 22px; background: rgba(28,28,32,.18); }
+  .btn {
+    font-family: inherit; font-size: 14px; letter-spacing: .2em;
+    color: rgba(28,28,32,.72); background: none; border: none; cursor: pointer;
+    padding: 4px 6px; transition: color .18s;
+  }
+  .btn:hover { color: rgba(140, 35, 22, .9); }
+  .btn.on { color: #8e2418; font-weight: 600; }
+
+  /* 引导提示 */
+  #hint {
+    position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%);
+    font-size: 14px; letter-spacing: .3em; color: rgba(28,28,32,.42);
+    z-index: 20; pointer-events: none; user-select: none;
+    transition: opacity 1.2s ease;
+  }
+  #hint.hide { opacity: 0; }
+
+  /* 落款 */
+  #credit {
+    position: fixed; right: 18px; bottom: 14px; z-index: 20;
+    font-size: 11px; letter-spacing: .12em; color: rgba(28,28,32,.30);
+    user-select: none; pointer-events: none;
+  }
+
+  @media (max-width: 640px) {
+    #title { top: 24px; right: 20px; }
+    #seal  { top: 196px; right: 23px; width: 36px; font-size: 13px; }
+    #verse { left: 20px; top: 24px; }
+    #controls { gap: 12px; padding: 9px 16px; bottom: 18px; }
+    .swatch { width: 24px; height: 24px; }
+    #hint { bottom: 78px; font-size: 12px; }
+    #ink { cursor: auto; }
+    #brush { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="paper"></canvas>
+<canvas id="ink"></canvas>
+<canvas id="grain"></canvas>
+<div id="brush"></div>
+
+<div id="title"><h1>墨 池</h1><p>水墨流转 · 指尖生纹</p></div>
+<div id="seal">FABLE 五</div>
+<div id="verse">一滴入水 万象生焉</div>
+
+<div id="controls">
+  <div class="swatch active" data-c="0" title="墨"   style="background:#23232a"></div>
+  <div class="swatch" data-c="1" title="朱砂" style="background:#b03a2a"></div>
+  <div class="swatch" data-c="2" title="花青" style="background:#2b4a6f"></div>
+  <div class="swatch" data-c="3" title="石绿" style="background:#5d7a5a"></div>
+  <div class="swatch" data-c="4" title="赭石" style="background:#9a6a3f"></div>
+  <div class="swatch" data-c="5" title="清水" style="background:linear-gradient(135deg,#f0ead9 48%, #d8d0bb 52%)"></div>
+  <div class="divider"></div>
+  <button class="btn" id="autoBtn">自动演绎</button>
+  <button class="btn" id="clearBtn">洗 墨</button>
+</div>
+
+<div id="hint">轻点滴墨 · 拖动搅水</div>
+<div id="credit">Claude Fable 5 · 一句话所生</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- 画布 ----------
+  const paperCv = document.getElementById('paper');
+  const inkCv   = document.getElementById('ink');
+  const grainCv = document.getElementById('grain');
+  const ctx     = inkCv.getContext('2d');
+  const DPR     = Math.min(window.devicePixelRatio || 1, 2);
+  let W = 0, H = 0;
+
+  const PAPER = '#ede6d4';
+  // 中国画传统色
+  const PALETTE = [
+    '#23232a', // 墨
+    '#b03a2a', // 朱砂
+    '#2b4a6f', // 花青
+    '#5d7a5a', // 石绿
+    '#9a6a3f', // 赭石
+    PAPER      // 清水（宣纸色，形成留白环）
+  ];
+  let currentColor = 0;
+
+  // ---------- 墨滴数据 ----------
+  // 每滴: { color, pts: Float64Array 风格的普通数组 [x0,y0,x1,y1,...] }
+  let drops = [];
+  const MAX_TOTAL_VERTS = 42000;
+  let totalVerts = 0;
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    for (const cv of [paperCv, inkCv, grainCv]) {
+      cv.width = W * DPR; cv.height = H * DPR;
+    }
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    drawPaper(); drawGrain();
+  }
+
+  // ---------- 宣纸底 ----------
+  function drawPaper() {
+    const c = paperCv.getContext('2d');
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const g = c.createRadialGradient(W/2, H/2, Math.min(W,H)*0.2, W/2, H/2, Math.max(W,H)*0.75);
+    g.addColorStop(0, '#f0ead9');
+    g.addColorStop(0.7, '#ece4d0');
+    g.addColorStop(1, '#e2d8c0');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+  }
+
+  // ---------- 纸纹（噪点 + 纤维） ----------
+  function drawGrain() {
+    const c = grainCv.getContext('2d');
+    c.setTransform(DPR, 0, 0, DPR, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const n = Math.floor(W * H / 110);
+    for (let i = 0; i < n; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const a = Math.random() * 0.05;
+      c.fillStyle = Math.random() < 0.5 ? `rgba(120,100,70,${a})` : `rgba(255,252,240,${a})`;
+      c.fillRect(x, y, 1.2, 1.2);
+    }
+    // 纤维丝
+    c.strokeStyle = 'rgba(130,110,80,0.05)';
+    c.lineWidth = 0.6;
+    const fibers = Math.floor(W * H / 26000);
+    for (let i = 0; i < fibers; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const ang = Math.random() * Math.PI, len = 14 + Math.random() * 36;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.quadraticCurveTo(
+        x + Math.cos(ang + 0.5) * len * 0.5, y + Math.sin(ang + 0.5) * len * 0.5,
+        x + Math.cos(ang) * len, y + Math.sin(ang) * len
+      );
+      c.stroke();
+    }
+  }
+
+  // ---------- 滴墨（数学大理石纹位移） ----------
+  function dropInk(cx, cy, r, colorIdx) {
+    const r2 = r * r;
+    // 旧墨被推开: P' = C + (P-C)·sqrt(1 + r²/|P-C|²)
+    for (const d of drops) {
+      const p = d.pts;
+      for (let i = 0; i < p.length; i += 2) {
+        const dx = p[i] - cx, dy = p[i+1] - cy;
+        const d2 = dx*dx + dy*dy;
+        if (d2 < 1e-6) continue;
+        const s = Math.sqrt(1 + r2 / d2);
+        p[i]   = cx + dx * s;
+        p[i+1] = cy + dy * s;
+      }
+    }
+    // 新墨滴（64 顶点圆，半径带轻微抖动→手作感）
+    const N = 64, pts = new Array(N * 2);
+    const wob = 0.04 + Math.random() * 0.05;
+    const ph = Math.random() * Math.PI * 2;
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const rr = r * (1 + wob * Math.sin(3 * a + ph) + 0.02 * Math.sin(7 * a));
+      pts[i*2]   = cx + Math.cos(a) * rr;
+      pts[i*2+1] = cy + Math.sin(a) * rr;
+    }
+    drops.push({ color: colorIdx, pts });
+    totalVerts += N;
+    trimBudget();
+  }
+
+  // ---------- 搅水（高斯衰减拖拽形变） ----------
+  function stir(x, y, dx, dy) {
+    const L = Math.hypot(dx, dy);
+    if (L < 0.4) return;
+    const ux = dx / L, uy = dy / L;
+    const strength = Math.min(L, 34);
+    const sigma = Math.min(W, H) * 0.07 + 28;
+    const inv2s2 = 1 / (2 * sigma * sigma);
+    const cutoff = (3 * sigma) * (3 * sigma);
+    for (const d of drops) {
+      const p = d.pts;
+      for (let i = 0; i < p.length; i += 2) {
+        const ddx = p[i] - x, ddy = p[i+1] - y;
+        const d2 = ddx*ddx + ddy*ddy;
+        if (d2 > cutoff) continue;
+        const f = strength * Math.exp(-d2 * inv2s2);
+        p[i]   += ux * f;
+        p[i+1] += uy * f;
+      }
+    }
+  }
+
+  // ---------- 重采样：形变后保持轮廓平滑 ----------
+  const MAX_SEG = 7, MIN_SEG = 2.2, MAX_DROP_VERTS = 2600;
+  function resample(d) {
+    const p = d.pts, out = [];
+    const n = p.length / 2;
+    for (let i = 0; i < n; i++) {
+      const x0 = p[i*2], y0 = p[i*2+1];
+      const j = (i + 1) % n;
+      const x1 = p[j*2], y1 = p[j*2+1];
+      out.push(x0, y0);
+      const seg = Math.hypot(x1 - x0, y1 - y0);
+      if (seg > MAX_SEG && out.length < MAX_DROP_VERTS * 2) {
+        out.push((x0 + x1) / 2, (y0 + y1) / 2);
+      }
+    }
+    // 简化过密点
+    if (out.length / 2 > 48) {
+      const slim = [];
+      const m = out.length / 2;
+      for (let i = 0; i < m; i++) {
+        const j = (i + 1) % m;
+        const seg = Math.hypot(out[j*2] - out[i*2], out[j*2+1] - out[i*2+1]);
+        if (seg >= MIN_SEG || slim.length / 2 < 40 || i % 2 === 0) slim.push(out[i*2], out[i*2+1]);
+      }
+      totalVerts += slim.length / 2 - p.length / 2;
+      d.pts = slim;
+      return;
+    }
+    totalVerts += out.length / 2 - p.length / 2;
+    d.pts = out;
+  }
+
+  function trimBudget() {
+    while (totalVerts > MAX_TOTAL_VERTS && drops.length > 6) {
+      const d = drops.shift();
+      totalVerts -= d.pts.length / 2;
+    }
+  }
+
+  // ---------- 环境流（墨在水面缓缓呼吸） ----------
+  let t = 0;
+  function ambient() {
+    t += 0.0035;
+    const k1 = 0.0021, k2 = 0.0017;
+    for (const d of drops) {
+      const p = d.pts;
+      for (let i = 0; i < p.length; i += 2) {
+        const x = p[i], y = p[i+1];
+        p[i]   += 0.085 * Math.sin(y * k1 + t * 1.7 + 1.3);
+        p[i+1] += 0.085 * Math.cos(x * k2 + t * 1.3);
+      }
+    }
+  }
+
+  // ---------- 渲染 ----------
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    for (const d of drops) {
+      const p = d.pts, n = p.length / 2;
+      if (n < 3) continue;
+      ctx.beginPath();
+      // 平滑闭合曲线：以相邻中点作锚点
+      let mx = (p[0] + p[(n-1)*2]) / 2, my = (p[1] + p[(n-1)*2+1]) / 2;
+      ctx.moveTo(mx, my);
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const cx = p[i*2], cy = p[i*2+1];
+        const nx = (cx + p[j*2]) / 2, ny = (cy + p[j*2+1]) / 2;
+        ctx.quadraticCurveTo(cx, cy, nx, ny);
+      }
+      ctx.closePath();
+      const col = PALETTE[d.color];
+      ctx.fillStyle = col;
+      ctx.fill();
+      // 墨缘：略深描边，似水中沉积
+      if (d.color !== 5) {
+        ctx.strokeStyle = 'rgba(15,15,20,0.16)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // ---------- 主循环 ----------
+  let frame = 0;
+  function loop() {
+    ambient();
+    if (frame % 4 === 0) {
+      for (const d of drops) resample(d);
+      trimBudget();
+    }
+    autoStep();
+    render();
+    frame++;
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- 交互 ----------
+  const brush = document.getElementById('brush');
+  const hint = document.getElementById('hint');
+  let pointerDown = false, lastX = 0, lastY = 0, movedDist = 0;
+  let interacted = false;
+
+  function pos(e) {
+    if (e.touches && e.touches.length) return [e.touches[0].clientX, e.touches[0].clientY];
+    return [e.clientX, e.clientY];
+  }
+
+  function onDown(e) {
+    const [x, y] = pos(e);
+    pointerDown = true; movedDist = 0;
+    lastX = x; lastY = y;
+    brush.classList.add('pressed');
+    stopAuto();
+    markInteracted();
+  }
+  function onMove(e) {
+    const [x, y] = pos(e);
+    brush.style.left = x + 'px';
+    brush.style.top  = y + 'px';
+    if (!pointerDown) return;
+    const dx = x - lastX, dy = y - lastY;
+    movedDist += Math.hypot(dx, dy);
+    stir(x, y, dx, dy);
+    lastX = x; lastY = y;
+    if (e.cancelable) e.preventDefault();
+  }
+  function onUp(e) {
+    if (!pointerDown) return;
+    pointerDown = false;
+    brush.classList.remove('pressed');
+    // 视为「点击滴墨」：几乎没拖动
+    if (movedDist < 6) {
+      const r = 22 + Math.random() * 34;
+      dropInk(lastX, lastY, r, currentColor);
+    }
+  }
+  function markInteracted() {
+    if (interacted) return;
+    interacted = true;
+    hint.classList.add('hide');
+  }
+
+  inkCv.addEventListener('mousedown', onDown);
+  inkCv.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  inkCv.addEventListener('touchstart', onDown, { passive: true });
+  inkCv.addEventListener('touchmove', onMove, { passive: false });
+  window.addEventListener('touchend', onUp);
+
+  // 颜色选择
+  document.querySelectorAll('.swatch').forEach(el => {
+    el.addEventListener('click', () => {
+      document.querySelector('.swatch.active')?.classList.remove('active');
+      el.classList.add('active');
+      currentColor = +el.dataset.c;
+    });
+  });
+
+  // 洗墨
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    stopAuto();
+    drops = []; totalVerts = 0;
+  });
+
+  // ---------- 自动演绎 ----------
+  const autoBtn = document.getElementById('autoBtn');
+  let auto = null;
+  function startAuto() {
+    autoBtn.classList.add('on');
+    document.getElementById('verse').classList.add('show');
+    markInteracted();
+    auto = { phase: 0, step: 0, wait: 30, stir: null };
+  }
+  function stopAuto() {
+    if (!auto) return;
+    auto = null;
+    autoBtn.classList.remove('on');
+  }
+  autoBtn.addEventListener('click', () => auto ? stopAuto() : startAuto());
+
+  function autoStep() {
+    if (!auto) return;
+    const cx = W * 0.46, cy = H * 0.48;
+    const R = Math.min(W, H);
+
+    if (auto.stir) {
+      // 平滑搅动路径（利萨茹曲线）
+      const s = auto.stir;
+      s.t += s.speed;
+      const x = cx + Math.sin(s.t * s.a + s.p1) * R * s.rx;
+      const y = cy + Math.sin(s.t * s.b + s.p2) * R * s.ry;
+      if (s.px !== undefined) stir(x, y, x - s.px, y - s.py);
+      s.px = x; s.py = y;
+      brush.style.left = x + 'px'; brush.style.top = y + 'px';
+      s.life--;
+      if (s.life <= 0) { auto.stir = null; auto.wait = 36; }
+      return;
+    }
+
+    if (auto.wait > 0) { auto.wait--; return; }
+
+    // 演绎脚本：多色同心环 → 大幅搅动 → 点缀 → 再搅 → 循环
+    const script = [
+      // [类型, ...参数]
+      ['rings', cx, cy, [0,5,0,5,1,5,0,5], 9],          // 墨+朱砂同心环
+      ['stirL', 0.016, 1.0, 1.35, 0.30, 0.26, 380],
+      ['rings', cx - R*0.22, cy - R*0.10, [2,5,0,5,2,5], 6],  // 花青环
+      ['rings', cx + R*0.20, cy + R*0.14, [0,5,3,5,0,5], 6],  // 石绿环
+      ['stirL', 0.013, 1.3, 0.9, 0.34, 0.30, 430],
+      ['drop', cx + R*0.06, cy - R*0.24, R*0.045, 1],
+      ['drop', cx - R*0.24, cy + R*0.18, R*0.04, 4],
+      ['drop', cx + R*0.26, cy - R*0.06, R*0.038, 2],
+      ['stirL', 0.019, 0.8, 1.5, 0.28, 0.32, 400],
+      ['rings', cx, cy + R*0.05, [0,5,0,5,0,5,0], 7],
+      ['stirL', 0.015, 1.45, 1.05, 0.33, 0.27, 430],
+    ];
+    if (auto.step >= script.length) { auto.step = 0; auto.wait = 60; return; }
+    const cmd = script[auto.step++];
+
+    if (cmd[0] === 'rings') {
+      // 经典墨流：多色交替同心滴
+      const [, x, y, colors, n] = cmd;
+      let r = R * 0.026;
+      let i = 0;
+      const tick = () => {
+        if (!auto) return;
+        dropInk(x + (Math.random()-0.5)*4, y + (Math.random()-0.5)*4, r, colors[i % colors.length]);
+        r *= 1.16;
+        if (++i < n) setTimeout(tick, 110);
+      };
+      tick();
+      auto.wait = n * 8 + 40;
+    } else if (cmd[0] === 'drop') {
+      dropInk(cmd[1], cmd[2], cmd[3], cmd[4]);
+      auto.wait = 26;
+    } else if (cmd[0] === 'stirL') {
+      auto.stir = {
+        t: Math.random() * 10, speed: cmd[1], a: cmd[2], b: cmd[3],
+        rx: cmd[4], ry: cmd[5], life: cmd[6],
+        p1: Math.random() * 6.28, p2: Math.random() * 6.28
+      };
+    }
+  }
+
+  // URL 带 ?auto 自动开演（录屏用）
+  window.addEventListener('resize', resize);
+  resize();
+  loop();
+  if (new URLSearchParams(location.search).has('auto')) {
+    setTimeout(startAuto, 900);
+  }
+
+  // 开场：静静落三滴墨，让画面不空
+  setTimeout(() => { if (!drops.length) dropInk(W*0.46, H*0.46, Math.min(W,H)*0.05, 0); }, 700);
+  setTimeout(() => { if (drops.length < 2) dropInk(W*0.46, H*0.46, Math.min(W,H)*0.075, 5); }, 1150);
+  setTimeout(() => { if (drops.length < 3) dropInk(W*0.46, H*0.46, Math.min(W,H)*0.1, 0); }, 1600);
+})();
+</script>
+</body>
+</html>
